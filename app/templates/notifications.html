@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Notifications | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}Notification Center{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:860px; margin:0 auto;">
+    <div class="card-header">
+        <div>
+            <h2 style="font-size:1.15rem;">Your In-App Notifications</h2>
+            <small style="color:var(--slate-500);">High-confidence matches, claim submissions, claim decisions, and status updates</small>
+        </div>
+        <button type="button" class="btn sm" onclick="markAllNotificationsRead()">✓ Mark All as Read</button>
+    </div>
+
+    <div id="notificationsPageList">
+        {% if notifications %}
+            {% for n in notifications %}
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; padding:0.9rem 1rem; border:1px solid var(--slate-200); border-radius:var(--radius-sm); margin-bottom:0.65rem; background:{{ 'var(--primary-soft)' if not n.read_at else 'var(--white)' }};">
+                <div>
+                    <div style="display:flex; gap:0.5rem; align-items:center; margin-bottom:0.2rem;">
+                        <span class="chip">{{ n.event_type }}</span>
+                        {% if not n.read_at %}<span class="badge open">UNREAD</span>{% endif %}
+                    </div>
+                    <strong style="color:var(--slate-900);">{{ n.title }}</strong>
+                    <p style="font-size:0.86rem; color:var(--slate-600); margin-top:0.2rem;">{{ n.message }}</p>
+                    <small style="color:var(--slate-400);">{{ n.created_at.strftime('%b %d, %Y %H:%M') if n.created_at else '' }}</small>
+                </div>
+                <div style="display:flex; gap:0.4rem; flex-shrink:0;">
+                    {% if n.item_id %}
+                    <a href="/items/{{ n.item_id }}" class="btn ghost sm">View Item</a>
+                    {% endif %}
+                    {% if not n.read_at %}
+                    <button type="button" class="btn sm" onclick="markOneAndReload({{ n.id }})">Mark Read</button>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        {% else %}
+        <div style="text-align:center; padding:3rem 1rem; color:var(--slate-500);">
+            No notifications to display.
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function markOneAndReload(id) {
+    await fetch(`/api/notifications/${id}/read`, { method: 'POST' });
+    window.location.reload();
+}
+function loadNotificationsPage() {
+    window.location.reload();
+}
+</script>
+{% endblock %}

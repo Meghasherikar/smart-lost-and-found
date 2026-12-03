@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Smart Matching Engine | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}Weighted Smart Matching Engine{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom:1.25rem;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+        <div>
+            <h2 style="font-size:1.15rem;">Rule-Based Multi-Factor Matching (0–100 Points)</h2>
+            <p style="font-size:0.86rem; color:var(--slate-600); margin-top:0.2rem;">
+                Compares active <strong>LOST</strong> reports against <strong>FOUND</strong> reports using weighted criteria:
+                Category (30), Title/Description/Features (25), Brand (15), Colour (15), Haversine Distance (10), Date Proximity (5).
+                Thresholds: <span class="badge high">70–100 HIGH</span> <span class="badge medium">45–69 MEDIUM</span> <span class="badge weak">20–44 WEAK</span>
+            </p>
+        </div>
+        <div style="display:flex; gap:0.5rem; align-items:center;">
+            {% if current_user.is_authenticated %}
+            <select id="matchScope" class="form-select" style="width:auto;" onchange="loadMatches()">
+                <option value="all">All Active Campus Reports</option>
+                <option value="mine">My Reports Only</option>
+            </select>
+            {% endif %}
+            <button type="button" class="btn sm" onclick="loadMatches()">🔄 Recalculate</button>
+        </div>
+    </div>
+</div>
+
+<div id="matchesContainer">
+    <div class="card" style="text-align:center; padding:2.5rem; color:var(--slate-500);">Calculating weighted match scores...</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadMatches() {
+    const scopeEl = document.getElementById('matchScope');
+    const scope = scopeEl ? scopeEl.value : 'all';
+    const container = document.getElementById('matchesContainer');
+    container.innerHTML = `<div class="card" style="text-align:center; padding:2.5rem; color:var(--slate-500);">Calculating weighted match scores...</div>`;
+
+    try {
+        const resp = await fetch(`/api/items/matches/all?scope=${encodeURIComponent(scope)}`);
+        if (!resp.ok) throw new Error('Failed');
+        const pairs = await resp.json();
+
+        if (!pairs.length) {
+            container.innerHTML = `
+                <div class="card" style="text-align:center; padding:3rem 1rem;">
+                    <div style="font-size:2.5rem; margin-bottom:0.5rem;">🧩</div>
+                    <h3>No Recommended Matches (Score &ge; 20)</h3>
+                    <p style="color:var(--slate-500); margin-top:0.25rem;">Matches scoring below 20 points are automatically filtered out.</p>
+                </div>`;
+            return;
+        }
+
+        container.innerHTML = pairs.map((p) => {
+            const lvl = (p.matchLevel || 'WEAK').toLowerCase();
+            return `
+            <div class="match-pair-card">
+                <div style="background:#fff5f5; border:1px solid #fecaca; border-radius:var(--radius-sm); padding:1rem;">
+                    <span class="badge lost">LOST #${p.lostItem.id}</span>
+                    <h4 style="margin:0.4rem 0 0.25rem;">${escapeHtml(p.lostItem.title)}</h4>
+                    <p style="font-size:0.82rem; color:var(--slate-600);">${escapeHtml(p.lostItem.description || 'No description')}</p>
+                    <div style="margin-top:0.5rem; font-size:0.78rem; color:var(--slate-500);">
+                        📍 ${escapeHtml(p.lostItem.locationName || '-')} &bull; ${escapeHtml(p.lostItem.category)}
+                    </div>
+                    <a href="/items/${p.lostItem.id}" class="btn ghost sm" style="margin-top:0.65rem;">View Lost Item</a>
+                </div>
+
+                <div style="text-align:center; padding:0.75rem; background:var(--slate-50); border-radius:var(--radius-sm); border:1px solid var(--slate-200);">
+                    <div style="font-size:0.72rem; text-transform:uppercase; font-weight:700; color:var(--slate-500);">Match Score</div>
+                    <div style="font-size:2rem; font-weight:800; color:var(--slate-900); line-height:1.15;">${p.score}%</div>
+                    <span class="badge ${lvl}" style="margin:0.3rem 0 0.65rem;">${p.matchLevel} MATCH</span>
+
+                    <div style="text-align:left; font-size:0.75rem;">
+                        <strong style="color:#15803d;">Matched:</strong>
+                        <ul style="margin:0.15rem 0 0.45rem 1rem; color:var(--slate-700);">
+                            ${(p.matchedAttributes || []).map((a) => `<li>${escapeHtml(a)}</li>`).join('') || '<li>None</li>'}
+                        </ul>
+                        <strong style="color:#b45309;">Unmatched / Missing:</strong>
+                        <ul style="margin:0.15rem 0 0 1rem; color:var(--slate-500);">
+                            ${(p.unmatchedAttributes || []).map((u) => `<li>${escapeHtml(u)}</li>`).join('') || '<li>None</li>'}
+                        </ul>
+                    </div>
+                </div>
+
+                <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:var(--radius-sm); padding:1rem;">
+                    <span class="badge found">FOUND #${p.foundItem.id}</span>
+                    <h4 style="margin:0.4rem 0 0.25rem;">${escapeHtml(p.foundItem.title)}</h4>
+                    <p style="font-size:0.82rem; color:var(--slate-600);">${escapeHtml(p.foundItem.description || 'No description')}</p>
+                    <div style="margin-top:0.5rem; font-size:0.78rem; color:var(--slate-500);">
+                        📍 ${escapeHtml(p.foundItem.locationName || '-')} &bull; ${escapeHtml(p.foundItem.category)}
+                    </div>
+                    <a href="/items/${p.foundItem.id}" class="btn success sm" style="margin-top:0.65rem;">Inspect &amp; Claim</a>
+                </div>
+            </div>`;
+        }).join('');
+    } catch (err) {
+        container.innerHTML = `<div class="alert danger">Unable to load match recommendations.</div>`;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', loadMatches);
+</script>
+{% endblock %}

@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block title %}Report {{ report_type.title() }} Item | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}{{ '🔍 Report Lost Item' if report_type == 'LOST' else '🎁 Report Found Item' }}{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:920px; margin:0 auto;">
+    <div class="card-header">
+        <div>
+            <span class="badge {{ report_type.lower() }}">{{ report_type }} REPORT</span>
+            <h2 style="font-size:1.25rem; margin-top:0.35rem;">
+                {{ 'Describe the Item You Lost' if report_type == 'LOST' else 'Log an Item You Found on Campus' }}
+            </h2>
+            <small style="color:var(--slate-500);">Provide accurate details so our weighted smart matching engine can connect owners and finders.</small>
+        </div>
+        <a href="{{ url_for('pages.browse_page') }}" class="btn ghost sm">← Browse Items</a>
+    </div>
+
+    <div id="reportAlert" class="alert" style="display:none;"></div>
+
+    <form id="reportForm" onsubmit="submitReportForm(event, false)" enctype="multipart/form-data">
+        <input type="hidden" id="reportType" value="{{ report_type }}">
+
+        <div class="form-grid">
+            <div class="form-group full">
+                <label class="form-label" for="title">Item Title *</label>
+                <input type="text" id="title" class="form-input" required minlength="3" placeholder="e.g. Apple iPhone 14 Pro Max in Blue Case">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="category">Category *</label>
+                <select id="category" class="form-select" required>
+                    <option value="">Select Category</option>
+                    {% for cat in categories %}
+                    <option value="{{ cat }}">{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="dateReported">Date {{ 'Lost' if report_type == 'LOST' else 'Found' }} *</label>
+                <input type="datetime-local" id="dateReported" class="form-input" required>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="brand">Brand</label>
+                <input type="text" id="brand" class="form-input" placeholder="e.g. Apple, Dell, Fossil, Honda">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="color">Colour</label>
+                <input type="text" id="color" class="form-input" placeholder="e.g. Matte Black, Blue, Silver">
+            </div>
+
+            <div class="form-group full">
+                <label class="form-label" for="locationName">Location / Landmark *</label>
+                <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                    <input type="text" id="locationName" class="form-input" style="flex:1; min-width:220px;" required placeholder="e.g. Central Library 2nd Floor Reading Room">
+                    <button type="button" class="btn secondary sm" id="gpsBtn" onclick="captureGps()">📍 Use My GPS</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="latitude">Latitude</label>
+                <input type="number" step="any" id="latitude" class="form-input" placeholder="28.613900">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="longitude">Longitude</label>
+                <input type="number" step="any" id="longitude" class="form-input" placeholder="77.209000">
+            </div>
+
+            <div class="form-group full">
+                <label class="form-label">Select Exact Location on Map (Optional — Click to Pin)</label>
+                <div id="pickerMap" style="height:240px; border-radius:var(--radius-sm); border:1px solid var(--slate-300);"></div>
+            </div>
+
+            <div class="form-group full">
+                <label class="form-label" for="description">Description</label>
+                <textarea id="description" class="form-textarea" placeholder="Describe appearance, condition, and where/when it was {{ 'lost' if report_type == 'LOST' else 'found' }}..."></textarea>
+            </div>
+
+            <div class="form-group full">
+                <label class="form-label" for="distinctiveFeatures">Secret Identifying Features (Hidden from Public View)</label>
+                <textarea id="distinctiveFeatures" class="form-textarea" placeholder="Serial numbers, hidden stickers, lockscreen wallpaper, engraved initials, contents inside..."></textarea>
+                <small style="color:var(--slate-500);">Kept private so only the true owner or administrator can verify ownership claims.</small>
+            </div>
+
+            <div class="form-group full">
+                <label class="form-label" for="imageFile">Item Photograph (JPG, PNG, WebP up to 15MB)</label>
+                <input type="file" id="imageFile" class="form-input" accept="image/jpeg,image/png,image/webp" onchange="previewReportImage(this)">
+                <img id="imagePreview" src="" alt="Preview" style="display:none; max-height:180px; margin-top:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--slate-200); object-fit:contain;">
+            </div>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:0.75rem; margin-top:1rem; padding-top:1rem; border-top:1px solid var(--slate-200);">
+            <a href="{{ url_for('pages.dashboard_page') }}" class="btn ghost">Cancel</a>
+            <button type="submit" id="submitReportBtn" class="btn {{ 'danger' if report_type == 'LOST' else 'success' }}">
+                Submit {{ report_type.title() }} Report
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- Duplicate Warning Modal -->
+<div class="modal" id="dupWarningModal">
+    <div class="modal-dialog" style="max-width:480px;">
+        <div class="modal-header">
+            <h3>⚠️ Potential Duplicate Detected</h3>
+            <button type="button" class="modal-close" onclick="closeModal('dupWarningModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="alert warning" id="dupWarningText"></div>
+            <p style="font-size:0.88rem; color:var(--slate-600);">
+                If this is genuinely a different item, you may still submit the report — it will be flagged for administrator review.
+            </p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn ghost" onclick="closeModal('dupWarningModal')">Review &amp; Edit</button>
+            <button type="button" class="btn warning" onclick="confirmDuplicateSubmit()">Submit Anyway (Different Item)</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+let pickerMap = null;
+let pickerMarker = null;
+
+document.addEventListener('DOMContentLoaded', () => {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    document.getElementById('dateReported').value = now.toISOString().slice(0, 16);
+
+    pickerMap = L.map('pickerMap').setView([28.6139, 77.2090], 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors'
+    }).addTo(pickerMap);
+
+    pickerMap.on('click', (e) => {
+        setPickerPin(e.latlng.lat, e.latlng.lng);
+    });
+});
+
+function setPickerPin(lat, lng) {
+    document.getElementById('latitude').value = lat.toFixed(6);
+    document.getElementById('longitude').value = lng.toFixed(6);
+    if (pickerMarker) {
+        pickerMarker.setLatLng([lat, lng]);
+    } else {
+        pickerMarker = L.marker([lat, lng]).addTo(pickerMap);
+    }
+    pickerMap.setView([lat, lng], 16);
+}
+
+function captureGps() {
+    const btn = document.getElementById('gpsBtn');
+    if (!navigator.geolocation) {
+        showToast('Browser geolocation is not supported. Click the map to select manually.', 'warning');
+        return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Locating...';
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            setPickerPin(pos.coords.latitude, pos.coords.longitude);
+            btn.textContent = '✓ GPS Captured';
+            btn.disabled = false;
+            showToast('GPS coordinates captured', 'success');
+        },
+        () => {
+            btn.textContent = '📍 Use My GPS';
+            btn.disabled = false;
+            showToast('Location permission denied or unavailable. Click the map to place a pin manually.', 'warning');
+        },
+        { timeout: 8000 }
+    );
+}
+
+function previewReportImage(input) {
+    const preview = document.getElementById('imagePreview');
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            preview.src = e.target.result;
+            preview.style.display = 'block';
+        };
+        reader.readAsDataURL(input.files[0]);
+    } else {
+        preview.style.display = 'none';
+    }
+}
+
+async function submitReportForm(e, bypassDuplicateCheck) {
+    if (e) e.preventDefault();
+    const alertBox = document.getElementById('reportAlert');
+    const btn = document.getElementById('submitReportBtn');
+    alertBox.style.display = 'none';
+
+    const payloadMeta = {
+        reportType: document.getElementById('reportType').value,
+        title: document.getElementById('title').value.trim(),
+        category: document.getElementById('category').value,
+        brand: document.getElementById('brand').value.trim(),
+        color: document.getElementById('color').value.trim(),
+        locationName: document.getElementById('locationName').value.trim(),
+        description: document.getElementById('description').value.trim(),
+    };
+
+    btn.disabled = true;
+    btn.textContent = 'Checking & Submitting...';
+
+    try {
+        if (!bypassDuplicateCheck) {
+            const dupResp = await fetch('/api/items/check-duplicate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payloadMeta),
+            });
+            if (dupResp.ok) {
+                const dupData = await dupResp.json();
+                if (dupData.isDuplicate) {
+                    document.getElementById('dupWarningText').textContent = dupData.reason;
+                    openModal('dupWarningModal');
+                    btn.disabled = false;
+                    btn.textContent = `Submit ${payloadMeta.reportType === 'LOST' ? 'Lost' : 'Found'} Report`;
+                    return;
+                }
+            }
+        }
+
+        const formData = new FormData();
+        formData.append('reportType', payloadMeta.reportType);
+        formData.append('title', payloadMeta.title);
+        formData.append('category', payloadMeta.category);
+        formData.append('dateReported', document.getElementById('dateReported').value);
+        formData.append('brand', payloadMeta.brand);
+        formData.append('color', payloadMeta.color);
+        formData.append('locationName', payloadMeta.locationName);
+        formData.append('latitude', document.getElementById('latitude').value);
+        formData.append('longitude', document.getElementById('longitude').value);
+        formData.append('description', payloadMeta.description);
+        formData.append('distinctiveFeatures', document.getElementById('distinctiveFeatures').value.trim());
+
+        const fileInput = document.getElementById('imageFile');
+        if (fileInput.files && fileInput.files[0]) {
+            formData.append('image', fileInput.files[0]);
+        }
+
+        const resp = await fetch('/api/items', { method: 'POST', body: formData });
+        const data = await resp.json();
+        if (resp.ok) {
+            showToast('Report submitted successfully!', 'success');
+            window.location.href = `/items/${data.item.id}`;
+        } else {
+            alertBox.className = 'alert danger';
+            alertBox.textContent = data.error || 'Could not submit report.';
+            alertBox.style.display = 'block';
+        }
+    } catch (err) {
+        alertBox.className = 'alert danger';
+        alertBox.textContent = 'Network error submitting report.';
+        alertBox.style.display = 'block';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = `Submit ${payloadMeta.reportType === 'LOST' ? 'Lost' : 'Found'} Report`;
+    }
+}
+
+function confirmDuplicateSubmit() {
+    closeModal('dupWarningModal');
+    submitReportForm(null, true);
+}
+</script>
+{% endblock %}

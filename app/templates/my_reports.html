@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}My Reports &amp; Claims | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}My Reports &amp; Claims{% endblock %}
+
+{% block content %}
+<div class="tabs-bar">
+    <button type="button" class="tab-btn active" onclick="switchMyTab('myItemsPane', this)">📦 My Reported Items ({{ my_items|length }})</button>
+    <button type="button" class="tab-btn" onclick="switchMyTab('myClaimsPane', this)">📑 Claims I Submitted ({{ my_claims|length }})</button>
+    <button type="button" class="tab-btn" onclick="switchMyTab('incomingClaimsPane', this)">🛡️ Claims on My Items ({{ incoming_claims|length }})</button>
+</div>
+
+<!-- Tab 1: My Reported Items -->
+<div id="myItemsPane" class="my-pane">
+    {% if my_items %}
+    <div class="items-grid">
+        {% for it in my_items %}
+        <article class="item-card">
+            <div class="item-card-media">
+                {% if it.image_url %}
+                <img src="{{ it.image_url }}" alt="{{ it.title }}">
+                {% else %}
+                <div class="item-placeholder">📦</div>
+                {% endif %}
+                <div class="item-badges">
+                    <span class="badge {{ it.report_type.lower() }}">{{ it.report_type }}</span>
+                    <span class="badge {{ it.status.lower() }}">{{ it.status.replace('_', ' ') }}</span>
+                    {% if it.is_duplicate %}<span class="badge dup">⚠️ Duplicate</span>{% endif %}
+                </div>
+            </div>
+            <div class="item-card-body">
+                <span class="chip" style="align-self:flex-start;">{{ it.category }}</span>
+                <h3 class="item-card-title">{{ it.title }}</h3>
+                <p class="item-card-desc">{{ it.description or 'No description provided.' }}</p>
+                <div class="item-card-footer">
+                    <a href="/items/{{ it.id }}" class="btn sm">Manage &amp; QR</a>
+                    <small style="color:var(--slate-400);">{{ it.date_reported.strftime('%b %d, %Y') if it.date_reported else '' }}</small>
+                </div>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="card" style="text-align:center; padding:3rem 1rem;">
+        <h3>No Reports Yet</h3>
+        <p style="color:var(--slate-500); margin:0.35rem 0 1rem;">You haven't reported any lost or found items yet.</p>
+        <div style="display:flex; gap:0.5rem; justify-content:center;">
+            <a href="{{ url_for('pages.report_lost_page') }}" class="btn danger sm">Report Lost</a>
+            <a href="{{ url_for('pages.report_found_page') }}" class="btn success sm">Report Found</a>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Tab 2: Submitted Claims -->
+<div id="myClaimsPane" class="my-pane" style="display:none;">
+    {% if my_claims %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Claim</th>
+                    <th>Item</th>
+                    <th>Status</th>
+                    <th>Verification Answer</th>
+                    <th>Reviewer Notes</th>
+                    <th>Submitted</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in my_claims %}
+                <tr>
+                    <td>#{{ c.id }}</td>
+                    <td><a href="/items/{{ c.item_id }}" style="color:var(--primary); font-weight:600;">{{ c.item.title if c.item else 'Item #' ~ c.item_id }}</a></td>
+                    <td><span class="badge {{ c.status.lower() }}">{{ c.status }}</span></td>
+                    <td>{{ c.verification_answer }}</td>
+                    <td>{{ c.review_notes or 'Pending review' }}</td>
+                    <td>{{ c.created_at.strftime('%b %d, %Y') if c.created_at else '' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="card" style="text-align:center; padding:3rem 1rem;">
+        <h3>No Submitted Claims</h3>
+        <p style="color:var(--slate-500); margin-top:0.25rem;">Browse found items to submit an ownership verification claim.</p>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Tab 3: Incoming Claims to Review -->
+<div id="incomingClaimsPane" class="my-pane" style="display:none;">
+    {% if incoming_claims %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Claim</th>
+                    <th>Item</th>
+                    <th>Claimant</th>
+                    <th>Verification Details</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in incoming_claims %}
+                <tr>
+                    <td>#{{ c.id }}</td>
+                    <td><a href="/items/{{ c.item_id }}" style="color:var(--primary); font-weight:600;">{{ c.item.title }}</a></td>
+                    <td>
+                        <strong>{{ c.claimant.name }}</strong><br>
+                        <small style="color:var(--slate-500);">{{ c.claimant.email }}</small>
+                    </td>
+                    <td>
+                        <div>{{ c.verification_answer }}</div>
+                        {% if c.proof_image_url %}
+                        <a href="{{ c.proof_image_url }}" target="_blank" style="color:var(--primary); font-size:0.8rem; font-weight:600;">🖼️ View Proof</a>
+                        {% endif %}
+                    </td>
+                    <td><span class="badge {{ c.status.lower() }}">{{ c.status }}</span></td>
+                    <td>
+                        {% if c.status == 'PENDING' %}
+                        <div style="display:flex; gap:0.4rem;">
+                            <button type="button" class="btn success sm" onclick="quickReviewClaim({{ c.id }}, 'APPROVED')">Approve</button>
+                            <button type="button" class="btn danger sm" onclick="quickReviewClaim({{ c.id }}, 'REJECTED')">Reject</button>
+                        </div>
+                        {% else %}
+                        <small style="color:var(--slate-500);">{{ c.review_notes or 'Reviewed' }}</small>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="card" style="text-align:center; padding:3rem 1rem;">
+        <h3>No Incoming Claims</h3>
+        <p style="color:var(--slate-500); margin-top:0.25rem;">Claims submitted by users on your reported items will appear here.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function switchMyTab(paneId, btn) {
+    document.querySelectorAll('.my-pane').forEach((p) => p.style.display = 'none');
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    document.getElementById(paneId).style.display = 'block';
+    btn.classList.add('active');
+}
+
+async function quickReviewClaim(claimId, decision) {
+    const ok = await showConfirmDialog(
+        `${decision === 'APPROVED' ? 'Approve' : 'Reject'} Claim #${claimId}`,
+        `Confirm marking Claim #${claimId} as ${decision}?`,
+        decision === 'APPROVED' ? 'Approve' : 'Reject',
+        decision !== 'APPROVED'
+    );
+    if (!ok) return;
+    const resp = await fetch(`/api/claims/${claimId}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: decision, reviewNotes: `Reviewed by reporter (${decision})` })
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+        showToast(`Claim #${claimId} ${decision.toLowerCase()}`, 'success');
+        setTimeout(() => window.location.reload(), 400);
+    } else {
+        showToast(data.error || 'Error reviewing claim', 'danger');
+    }
+}
+</script>
+{% endblock %}

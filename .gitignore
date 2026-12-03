@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+instance/
+
+# Environment variables
+.env
+
+# Uploads & generated QR codes (keep directory placeholder)
+uploads/*
+!uploads/.gitkeep
+
+# Compiled class file / legacy artifacts
+*.class
+*.log
+target/
+.DS_Store

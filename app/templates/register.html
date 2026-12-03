@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Account | Smart Lost &amp; Found</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-page">
+<div class="auth-card">
+    <div style="text-align:center; margin-bottom:1.5rem;">
+        <div class="brand-mark" style="margin:0 auto 0.75rem; width:46px; height:46px; font-size:1.1rem;">LF</div>
+        <h1 style="font-size:1.4rem; color:var(--slate-900);">Create Account</h1>
+        <p style="font-size:0.86rem; color:var(--slate-500);">Join the Smart Lost &amp; Found Network</p>
+    </div>
+
+    <div id="regError" class="alert danger" style="display:none;"></div>
+    <div id="regSuccess" class="alert success" style="display:none;"></div>
+
+    <form id="registerForm" onsubmit="handleRegister(event)">
+        <div class="form-group">
+            <label class="form-label" for="name">Full Name *</label>
+            <input type="text" id="name" class="form-input" required minlength="2" placeholder="Aarav Sharma">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="email">Campus / Personal Email *</label>
+            <input type="email" id="email" class="form-input" required placeholder="aarav@campus.edu">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="phone">Phone Number</label>
+            <input type="text" id="phone" class="form-input" placeholder="+91 98765 43210">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="password">Password (min 6 characters) *</label>
+            <input type="password" id="password" class="form-input" required minlength="6" placeholder="Create a strong password">
+        </div>
+        <button type="submit" id="regBtn" class="btn" style="width:100%; margin-top:0.5rem;">Create Account</button>
+    </form>
+
+    <div style="text-align:center; margin-top:1.25rem; font-size:0.86rem; color:var(--slate-600);">
+        Already registered? <a href="{{ url_for('pages.login_page') }}" style="color:var(--primary); font-weight:600;">Sign in</a>
+    </div>
+</div>
+
+<script>
+async function handleRegister(e) {
+    e.preventDefault();
+    const errEl = document.getElementById('regError');
+    const okEl = document.getElementById('regSuccess');
+    const btn = document.getElementById('regBtn');
+    errEl.style.display = 'none';
+    okEl.style.display = 'none';
+    btn.disabled = true;
+    btn.textContent = 'Creating account...';
+
+    try {
+        const resp = await fetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: document.getElementById('name').value.trim(),
+                email: document.getElementById('email').value.trim(),
+                phone: document.getElementById('phone').value.trim(),
+                password: document.getElementById('password').value
+            })
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            okEl.textContent = data.message || 'Account created! Redirecting to login...';
+            okEl.style.display = 'block';
+            setTimeout(() => window.location.href = '/login', 1100);
+        } else {
+            errEl.textContent = data.error || 'Registration failed.';
+            errEl.style.display = 'block';
+        }
+    } catch (err) {
+        errEl.textContent = 'Network error during registration.';
+        errEl.style.display = 'block';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create Account';
+    }
+}
+</script>
+</body>
+</html>

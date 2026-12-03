@@ -1,0 +1,360 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }} | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}Item #{{ item.id }} Details{% endblock %}
+
+{% block content %}
+<div class="dashboard-split">
+    <!-- Left Column: Item Details, Status History, Claims -->
+    <div style="display:flex; flex-direction:column; gap:1.25rem;">
+        <section class="card">
+            <div style="display:flex; gap:0.45rem; flex-wrap:wrap; margin-bottom:0.75rem;">
+                <span class="badge {{ item.report_type.lower() }}">{{ item.report_type }}</span>
+                <span class="badge {{ item.status.lower() }}" id="itemStatusBadge">{{ item.status.replace('_', ' ') }}</span>
+                <span class="chip">{{ item.category }}</span>
+                {% if item.is_duplicate %}
+                <span class="badge dup">⚠️ Flagged Potential Duplicate</span>
+                {% endif %}
+            </div>
+
+            <h2 style="font-size:1.45rem; color:var(--slate-900); margin-bottom:0.65rem;">{{ item.title }}</h2>
+
+            {% if item.image_url %}
+            <div style="background:var(--slate-100); border-radius:var(--radius-sm); overflow:hidden; margin-bottom:1rem; max-height:320px; display:flex; justify-content:center;">
+                <img src="{{ item.image_url }}" alt="{{ item.title }}" style="max-height:320px; object-fit:contain; width:100%;">
+            </div>
+            {% endif %}
+
+            <p style="color:var(--slate-700); margin-bottom:1rem;">{{ item.description or 'No public description provided.' }}</p>
+
+            <div class="form-grid" style="background:var(--slate-50); padding:1rem; border-radius:var(--radius-sm); border:1px solid var(--slate-200);">
+                <div><strong>Brand:</strong> {{ item.brand or 'Unspecified' }}</div>
+                <div><strong>Colour:</strong> {{ item.color or 'Unspecified' }}</div>
+                <div><strong>Location:</strong> {{ item.location_name or 'Campus' }}</div>
+                <div><strong>Date Reported:</strong> {{ item.date_reported.strftime('%b %d, %Y %H:%M') if item.date_reported else '-' }}</div>
+                {% if item.latitude and item.longitude %}
+                <div><strong>Coordinates:</strong> {{ item.latitude }}, {{ item.longitude }}</div>
+                {% endif %}
+                <div><strong>Reported By:</strong> {{ item.user.name if item.user else 'Campus User' }}</div>
+            </div>
+
+            {% if is_owner_or_admin %}
+            <div class="alert info" style="margin-top:1rem; margin-bottom:0;">
+                <strong>Private Verification Details (Owner/Admin Only):</strong><br>
+                {{ item.distinctive_features or 'None specified' }}
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- Status Transition Controls (Owner / Admin Only) -->
+        {% if is_owner_or_admin %}
+        <section class="card">
+            <div class="card-header">
+                <h3 style="font-size:1.05rem;">Update Item Status</h3>
+            </div>
+            <div id="statusActionArea" style="display:flex; gap:0.65rem; flex-wrap:wrap; align-items:end;">
+                <div class="form-group" style="margin-bottom:0; min-width:190px;">
+                    <label class="form-label" for="nextStatusSelect">Permitted Next Status</label>
+                    <select id="nextStatusSelect" class="form-select"></select>
+                </div>
+                <div class="form-group" style="margin-bottom:0; flex:1; min-width:200px;">
+                    <label class="form-label" for="statusRemarks">Remarks</label>
+                    <input type="text" id="statusRemarks" class="form-input" placeholder="Optional transition remarks">
+                </div>
+                <button type="button" class="btn" id="updateStatusBtn" onclick="updateItemStatus()">Update Status</button>
+                <button type="button" class="btn danger ghost" onclick="deleteThisItem()">Delete Report</button>
+            </div>
+        </section>
+        {% endif %}
+
+        <!-- Claim Form (Only for authenticated non-owners when claimable) -->
+        {% if current_user.is_authenticated and current_user.id != item.user_id and item.status in ['OPEN', 'MATCHED', 'CLAIM_PENDING'] %}
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <h3 style="font-size:1.05rem;">Submit Ownership Claim</h3>
+                    <small style="color:var(--slate-500);">Answer secret identifying details to verify you are the rightful owner.</small>
+                </div>
+            </div>
+            <div id="claimMsgBox" class="alert" style="display:none;"></div>
+            <form id="claimForm" onsubmit="submitOwnershipClaim(event)" enctype="multipart/form-data">
+                <div class="form-group">
+                    <label class="form-label" for="verificationAnswer">Secret-Detail Answers *</label>
+                    <textarea id="verificationAnswer" class="form-textarea" required minlength="5" placeholder="Describe hidden scratches, serial number, wallpaper, stickers, or contents inside..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="claimMessage">Ownership Explanation</label>
+                    <textarea id="claimMessage" class="form-textarea" placeholder="Explain when and where you lost or acquired this item..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="proofImage">Proof Photograph (Optional - receipt or photo with item)</label>
+                    <input type="file" id="proofImage" class="form-input" accept="image/jpeg,image/png,image/webp">
+                </div>
+                <button type="submit" id="submitClaimBtn" class="btn success">Submit Ownership Claim</button>
+            </form>
+        </section>
+        {% elif not current_user.is_authenticated and item.status in ['OPEN', 'MATCHED', 'CLAIM_PENDING'] %}
+        <section class="card" style="text-align:center;">
+            <p style="color:var(--slate-600); margin-bottom:0.75rem;">Think this item belongs to you? Sign in to submit a verified ownership claim.</p>
+            <a href="{{ url_for('pages.login_page') }}" class="btn">Sign In to Claim</a>
+        </section>
+        {% endif %}
+
+        <!-- Claims Review Section (Owner / Admin Only) -->
+        {% if is_owner_or_admin %}
+        <section class="card">
+            <div class="card-header">
+                <h3 style="font-size:1.05rem;">Submitted Claims for Verification</h3>
+            </div>
+            <div id="itemClaimsList">Loading claims...</div>
+        </section>
+        {% endif %}
+
+        <!-- Complete Status History Timeline -->
+        <section class="card">
+            <div class="card-header">
+                <h3 style="font-size:1.05rem;">Status &amp; Verification Timeline</h3>
+            </div>
+            <div class="timeline" id="statusTimeline">Loading timeline...</div>
+        </section>
+    </div>
+
+    <!-- Right Column: QR Tag & Matches -->
+    <div style="display:flex; flex-direction:column; gap:1.25rem;">
+        <section class="card" style="text-align:center;">
+            <h3 style="font-size:1.05rem; margin-bottom:0.35rem;">Smart QR Recovery Tag</h3>
+            <p style="font-size:0.82rem; color:var(--slate-500); margin-bottom:0.85rem;">
+                Code: <code>{{ item.qr_code }}</code>
+            </p>
+            <img src="/api/items/{{ item.id }}/qr" alt="Item QR Code" style="width:190px; height:190px; border:1px solid var(--slate-200); border-radius:var(--radius-sm); padding:6px; background:white;">
+            <div style="display:flex; gap:0.5rem; justify-content:center; margin-top:1rem; flex-wrap:wrap;">
+                <a href="/api/items/{{ item.id }}/qr?download=1" download="item-{{ item.id }}-qr.png" class="btn ghost sm">📥 Download QR</a>
+                <button type="button" class="btn sm" onclick="printQrTag()">🖨️ Print Tag</button>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h3 style="font-size:1.05rem;">Smart Match Candidates</h3>
+                <a href="{{ url_for('pages.matches_page') }}" class="btn ghost sm">All Matches</a>
+            </div>
+            <div id="itemMatchesSidebar">Loading matches...</div>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ITEM_ID = {{ item.id }};
+const IS_OWNER_OR_ADMIN = {{ 'true' if is_owner_or_admin else 'false' }};
+
+async function loadItemDetailData() {
+    const resp = await fetch(`/api/items/${ITEM_ID}`);
+    if (!resp.ok) return;
+    const item = await resp.json();
+
+    // Timeline
+    const timeline = document.getElementById('statusTimeline');
+    const history = item.statusHistory || [];
+    if (!history.length) {
+        timeline.innerHTML = `<p style="color:var(--slate-500);">No transitions recorded yet.</p>`;
+    } else {
+        timeline.innerHTML = history.map((h) => `
+            <div class="timeline-item">
+                <div class="timeline-dot"></div>
+                <div style="font-weight:700; font-size:0.88rem; color:var(--slate-900);">
+                    ${h.previousStatus ? `${formatStatus(h.previousStatus)} → ` : ''}${formatStatus(h.newStatus)}
+                </div>
+                <div style="font-size:0.83rem; color:var(--slate-600);">${escapeHtml(h.remarks)}</div>
+                <small style="color:var(--slate-400);">${escapeHtml(h.changedByName)} &bull; ${formatDate(h.createdAt)}</small>
+            </div>
+        `).join('');
+    }
+
+    // Matches sidebar
+    const matchBox = document.getElementById('itemMatchesSidebar');
+    const matches = item.matches || [];
+    if (!matches.length) {
+        matchBox.innerHTML = `<p style="color:var(--slate-500); font-size:0.86rem;">No matches scoring 20% or higher yet.</p>`;
+    } else {
+        matchBox.innerHTML = matches.map((m) => `
+            <a href="/items/${m.item.id}" style="display:block; padding:0.7rem; border:1px solid var(--slate-200); border-radius:var(--radius-sm); margin-bottom:0.6rem; background:var(--slate-50);">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="badge ${m.matchLevel.toLowerCase()}">${m.score}% ${m.matchLevel}</span>
+                    <span class="badge ${m.item.reportType.toLowerCase()}">${m.item.reportType}</span>
+                </div>
+                <div style="font-weight:700; font-size:0.88rem; margin-top:0.35rem;">${escapeHtml(m.item.title)}</div>
+                <small style="color:var(--slate-500);">${(m.matchReasons || []).slice(0, 2).map(escapeHtml).join(' • ')}</small>
+            </a>
+        `).join('');
+    }
+
+    if (IS_OWNER_OR_ADMIN) {
+        const select = document.getElementById('nextStatusSelect');
+        const btn = document.getElementById('updateStatusBtn');
+        const allowed = item.allowedNextStatuses || [];
+        if (!allowed.length) {
+            select.innerHTML = `<option value="">Terminal (${item.status})</option>`;
+            select.disabled = true;
+            btn.disabled = true;
+        } else {
+            select.innerHTML = allowed.map((s) => `<option value="${s}">${formatStatus(s)}</option>`).join('');
+        }
+        loadItemClaims();
+    }
+}
+
+async function loadItemClaims() {
+    const box = document.getElementById('itemClaimsList');
+    if (!box) return;
+    const resp = await fetch(`/api/claims/item/${ITEM_ID}`);
+    if (!resp.ok) {
+        box.innerHTML = `<p style="color:var(--slate-500);">Could not load claims.</p>`;
+        return;
+    }
+    const claims = await resp.json();
+    if (!claims.length) {
+        box.innerHTML = `<p style="color:var(--slate-500); font-size:0.88rem;">No claims submitted for this item yet.</p>`;
+        return;
+    }
+    box.innerHTML = claims.map((c) => `
+        <div style="border:1px solid var(--slate-200); border-radius:var(--radius-sm); padding:0.9rem; margin-bottom:0.75rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                <strong>${escapeHtml(c.claimantName)} (${escapeHtml(c.claimantEmail || '')})</strong>
+                <span class="badge ${c.status.toLowerCase()}">${c.status}</span>
+            </div>
+            <p style="font-size:0.86rem; margin-top:0.45rem;"><strong>Verification Answer:</strong> ${escapeHtml(c.verificationAnswer)}</p>
+            ${c.message ? `<p style="font-size:0.84rem; color:var(--slate-600);"><strong>Explanation:</strong> ${escapeHtml(c.message)}</p>` : ''}
+            ${c.proofImageUrl ? `<div style="margin-top:0.4rem;"><a href="${escapeHtml(c.proofImageUrl)}" target="_blank" style="color:var(--primary); font-weight:600; font-size:0.84rem;">🖼️ View Proof Photo</a></div>` : ''}
+            ${c.status === 'PENDING' ? `
+                <div style="display:flex; gap:0.5rem; margin-top:0.7rem; flex-wrap:wrap;">
+                    <input type="text" id="reviewNotes-${c.id}" class="form-input" style="flex:1; min-width:180px;" placeholder="Review notes...">
+                    <button type="button" class="btn success sm" onclick="reviewClaimAction(${c.id}, 'APPROVED')">Approve</button>
+                    <button type="button" class="btn danger sm" onclick="reviewClaimAction(${c.id}, 'REJECTED')">Reject</button>
+                </div>
+            ` : `<small style="color:var(--slate-500); display:block; margin-top:0.4rem;">Reviewed notes: ${escapeHtml(c.reviewNotes || '-')}</small>`}
+        </div>
+    `).join('');
+}
+
+async function submitOwnershipClaim(e) {
+    e.preventDefault();
+    const box = document.getElementById('claimMsgBox');
+    const btn = document.getElementById('submitClaimBtn');
+    box.style.display = 'none';
+    btn.disabled = true;
+    btn.textContent = 'Submitting...';
+
+    const fd = new FormData();
+    fd.append('verificationAnswer', document.getElementById('verificationAnswer').value.trim());
+    fd.append('message', document.getElementById('claimMessage').value.trim());
+    const proof = document.getElementById('proofImage').files[0];
+    if (proof) fd.append('proofImage', proof);
+
+    try {
+        const resp = await fetch(`/api/claims/${ITEM_ID}`, { method: 'POST', body: fd });
+        const data = await resp.json();
+        if (resp.ok) {
+            box.className = 'alert success';
+            box.textContent = 'Ownership claim submitted! Status is now CLAIM PENDING.';
+            box.style.display = 'block';
+            document.getElementById('claimForm').reset();
+            showToast('Claim submitted successfully', 'success');
+            loadItemDetailData();
+        } else {
+            box.className = 'alert danger';
+            box.textContent = data.error || 'Could not submit claim.';
+            box.style.display = 'block';
+        }
+    } catch (err) {
+        box.className = 'alert danger';
+        box.textContent = 'Network error submitting claim.';
+        box.style.display = 'block';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Submit Ownership Claim';
+    }
+}
+
+async function reviewClaimAction(claimId, decision) {
+    const notesEl = document.getElementById(`reviewNotes-${claimId}`);
+    const reviewNotes = notesEl ? notesEl.value.trim() : '';
+    const ok = await showConfirmDialog(
+        `${decision === 'APPROVED' ? 'Approve' : 'Reject'} Claim #${claimId}`,
+        `Are you sure you want to mark Claim #${claimId} as ${decision}?`,
+        decision === 'APPROVED' ? 'Approve Claim' : 'Reject Claim',
+        decision !== 'APPROVED'
+    );
+    if (!ok) return;
+
+    const resp = await fetch(`/api/claims/${claimId}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: decision, reviewNotes }),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+        showToast(`Claim #${claimId} ${decision.toLowerCase()}`, 'success');
+        setTimeout(() => window.location.reload(), 500);
+    } else {
+        showToast(data.error || 'Failed to review claim', 'danger');
+    }
+}
+
+async function updateItemStatus() {
+    const nextStatus = document.getElementById('nextStatusSelect').value;
+    const remarks = document.getElementById('statusRemarks').value.trim();
+    if (!nextStatus) return;
+
+    const resp = await fetch(`/api/items/${ITEM_ID}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus, remarks }),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+        showToast(`Status updated to ${nextStatus}`, 'success');
+        setTimeout(() => window.location.reload(), 400);
+    } else {
+        showToast(data.error || 'Invalid status transition', 'danger');
+    }
+}
+
+async function deleteThisItem() {
+    const ok = await showConfirmDialog(
+        'Delete Item Report',
+        'Are you sure you want to permanently delete this item report?',
+        'Delete Report',
+        true
+    );
+    if (!ok) return;
+    const resp = await fetch(`/api/items/${ITEM_ID}`, { method: 'DELETE' });
+    if (resp.ok) {
+        showToast('Item deleted', 'success');
+        window.location.href = '/browse';
+    } else {
+        showToast('Could not delete item', 'danger');
+    }
+}
+
+function printQrTag() {
+    const w = window.open('', '', 'width=520,height=560');
+    w.document.write(`
+        <html><head><title>Recovery Tag #{{ item.id }}</title></head>
+        <body style="font-family:sans-serif;text-align:center;padding:2rem;border:2px dashed #334155;">
+            <h2>SMART LOST &amp; FOUND RECOVERY TAG</h2>
+            <img src="/api/items/{{ item.id }}/qr" style="width:220px;height:220px;">
+            <h3>{{ item.title|e }}</h3>
+            <p><strong>Code:</strong> {{ item.qr_code }} &bull; <strong>Type:</strong> {{ item.report_type }}</p>
+            <p><strong>Category:</strong> {{ item.category|e }}</p>
+            <p style="font-size:0.85rem;color:#475569;">Scan this QR code to open the item page and verify ownership.</p>
+        </body></html>
+    `);
+    w.document.close();
+    w.focus();
+    w.print();
+}
+
+document.addEventListener('DOMContentLoaded', loadItemDetailData);
+</script>
+{% endblock %}

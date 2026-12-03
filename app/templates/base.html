@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Smart Lost &amp; Found Management System{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% block head_extra %}{% endblock %}
+</head>
+<body>
+<div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="appSidebar">
+        <a href="{{ url_for('pages.dashboard_page') }}" class="sidebar-brand">
+            <div class="brand-mark">LF</div>
+            <div class="brand-text">
+                <strong>Smart Lost &amp; Found</strong>
+                <small>Campus Recovery Network</small>
+            </div>
+        </a>
+
+        <nav class="sidebar-nav" aria-label="Main Navigation">
+            <div class="nav-section-label">Core</div>
+            <a href="{{ url_for('pages.dashboard_page') }}" class="sidebar-link {{ 'active' if active_page == 'dashboard' else '' }}">
+                <span>📊</span><span>Dashboard</span>
+            </a>
+            <a href="{{ url_for('pages.browse_page') }}" class="sidebar-link {{ 'active' if active_page == 'browse' else '' }}">
+                <span>📦</span><span>Browse Items</span>
+            </a>
+            <a href="{{ url_for('pages.report_lost_page') }}" class="sidebar-link {{ 'active' if active_page == 'report_lost' else '' }}">
+                <span>🔍</span><span>Report Lost Item</span>
+            </a>
+            <a href="{{ url_for('pages.report_found_page') }}" class="sidebar-link {{ 'active' if active_page == 'report_found' else '' }}">
+                <span>🎁</span><span>Report Found Item</span>
+            </a>
+
+            <div class="nav-section-label">Discovery &amp; Tracking</div>
+            <a href="{{ url_for('pages.matches_page') }}" class="sidebar-link {{ 'active' if active_page == 'matches' else '' }}">
+                <span>🧩</span><span>AI Matches</span>
+            </a>
+            <a href="{{ url_for('pages.map_page') }}" class="sidebar-link {{ 'active' if active_page == 'map' else '' }}">
+                <span>📍</span><span>Live Map</span>
+            </a>
+            <a href="{{ url_for('pages.my_reports_page') }}" class="sidebar-link {{ 'active' if active_page == 'my_reports' else '' }}">
+                <span>📋</span><span>My Reports &amp; Claims</span>
+            </a>
+
+            <div class="nav-section-label">Account</div>
+            <a href="{{ url_for('pages.notifications_page') }}" class="sidebar-link {{ 'active' if active_page == 'notifications' else '' }}">
+                <span>🔔</span><span>Notifications</span>
+            </a>
+            <a href="{{ url_for('pages.profile_page') }}" class="sidebar-link {{ 'active' if active_page == 'profile' else '' }}">
+                <span>👤</span><span>Profile</span>
+            </a>
+
+            {% if current_user.is_authenticated and current_user.is_admin %}
+            <div class="nav-section-label">Administration</div>
+            <a href="{{ url_for('pages.admin_page') }}" class="sidebar-link {{ 'active' if active_page == 'admin' else '' }}">
+                <span>🛡️</span><span>Admin Dashboard</span>
+            </a>
+            {% endif %}
+        </nav>
+
+        <div class="sidebar-footer">
+            {% if current_user.is_authenticated %}
+            <form action="{{ url_for('pages.logout_form') }}" method="post">
+                <button type="submit" class="sidebar-link" style="color:#fca5a5;">
+                    <span>🚪</span><span>Logout</span>
+                </button>
+            </form>
+            {% else %}
+            <a href="{{ url_for('pages.login_page') }}" class="sidebar-link">
+                <span>🔐</span><span>Sign In</span>
+            </a>
+            <a href="{{ url_for('pages.register_page') }}" class="sidebar-link">
+                <span>✨</span><span>Register</span>
+            </a>
+            {% endif %}
+        </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-area">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button class="mobile-menu-btn" type="button" onclick="toggleSidebar()" aria-label="Toggle Menu">☰</button>
+                <div class="page-title-bar">
+                    <h1>{% block page_heading %}Dashboard{% endblock %}</h1>
+                </div>
+            </div>
+
+            <div class="topbar-right">
+                <button type="button" class="btn ghost sm" onclick="openModal('qrLookupModal')">📷 Scan / Lookup QR</button>
+
+                <button type="button" class="icon-btn" id="notifBellBtn" onclick="toggleNotificationsDropdown()" aria-label="Notifications" title="Notifications">
+                    🔔
+                    <span class="badge-count" id="notifBadge" style="display:none;">0</span>
+                </button>
+
+                <div class="notif-dropdown" id="notifDropdown">
+                    <div class="notif-header">
+                        <span>Notifications</span>
+                        <button type="button" class="btn ghost sm" onclick="markAllNotificationsRead()">Mark all read</button>
+                    </div>
+                    <div class="notif-list" id="notifList">
+                        <div style="padding:1rem; text-align:center; color:var(--slate-500);">Loading...</div>
+                    </div>
+                    <div style="padding:0.55rem 1rem; border-top:1px solid var(--slate-100); text-align:center;">
+                        <a href="{{ url_for('pages.notifications_page') }}" style="font-size:0.82rem; font-weight:600; color:var(--primary);">View all notifications →</a>
+                    </div>
+                </div>
+
+                {% if current_user.is_authenticated %}
+                <a href="{{ url_for('pages.profile_page') }}" class="chip" style="padding:0.35rem 0.7rem;">
+                    <span>👤 {{ current_user.name }}</span>
+                    {% if current_user.is_admin %}<span class="badge matched" style="margin-left:0.25rem;">ADMIN</span>{% endif %}
+                </a>
+                {% else %}
+                <a href="{{ url_for('pages.login_page') }}" class="btn sm">Sign In</a>
+                {% endif %}
+            </div>
+        </header>
+
+        <main class="content-wrap">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+
+<!-- QR Lookup Modal -->
+<div class="modal" id="qrLookupModal">
+    <div class="modal-dialog" style="max-width:440px;">
+        <div class="modal-header">
+            <h3>📷 Validate &amp; Open Item QR Tag</h3>
+            <button type="button" class="modal-close" onclick="closeModal('qrLookupModal')">&times;</button>
+        </div>
+        <form onsubmit="submitQrLookup(event)">
+            <div class="modal-body">
+                <p style="font-size:0.86rem; color:var(--slate-600); margin-bottom:1rem;">
+                    Enter the QR code identifier (e.g. <code>SLF-1-XXXXXXXX</code>) or Item ID printed on the recovery tag.
+                </p>
+                <div class="form-group">
+                    <label class="form-label" for="qrLookupInput">QR Code / Item ID</label>
+                    <input type="text" class="form-input" id="qrLookupInput" placeholder="e.g. SLF-1-A1B2C3D4 or 1" required>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn ghost" onclick="closeModal('qrLookupModal')">Cancel</button>
+                <button type="submit" class="btn">Open Item Page</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Confirmation Dialog Modal -->
+<div class="modal" id="confirmModal">
+    <div class="modal-dialog" style="max-width:420px;">
+        <div class="modal-header">
+            <h3 id="confirmModalTitle">Confirm Action</h3>
+            <button type="button" class="modal-close" onclick="resolveConfirmDialog(false)">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p id="confirmModalMessage" style="color:var(--slate-700); font-size:0.92rem;"></p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn ghost" onclick="resolveConfirmDialog(false)">Cancel</button>
+            <button type="button" class="btn" id="confirmModalOkBtn" onclick="resolveConfirmDialog(true)">Confirm</button>
+        </div>
+    </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="{{ url_for('static', filename='js/common.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

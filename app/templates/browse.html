@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}Browse Items | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}Browse &amp; Search Items{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom:1.25rem;">
+    <div class="form-grid" style="grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr; align-items:end; gap:0.75rem;">
+        <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="searchQuery">Search Title / Description</label>
+            <input type="text" id="searchQuery" class="form-input" placeholder="Keyword, brand, colour, location..." oninput="debounceBrowse()">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="categoryFilter">Category</label>
+            <select id="categoryFilter" class="form-select" onchange="loadBrowseItems()">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                <option value="{{ cat }}">{{ cat }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="typeFilter">Report Type</label>
+            <select id="typeFilter" class="form-select" onchange="loadBrowseItems()">
+                <option value="">All Types</option>
+                <option value="LOST">LOST</option>
+                <option value="FOUND">FOUND</option>
+            </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="statusFilter">Status</label>
+            <select id="statusFilter" class="form-select" onchange="loadBrowseItems()">
+                <option value="">All Statuses</option>
+                {% for st in statuses %}
+                <option value="{{ st }}">{{ st.replace('_', ' ') }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="dateFrom">From Date</label>
+            <input type="date" id="dateFrom" class="form-input" onchange="loadBrowseItems()">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="dateTo">To Date</label>
+            <input type="date" id="dateTo" class="form-input" onchange="loadBrowseItems()">
+        </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:1rem; padding-top:0.85rem; border-top:1px solid var(--slate-100); flex-wrap:wrap; gap:0.75rem;">
+        <div style="display:flex; gap:0.5rem; align-items:center;">
+            <button type="button" class="btn sm" onclick="loadBrowseItems()">Apply Filters</button>
+            <button type="button" class="btn ghost sm" onclick="resetBrowseFilters()">Reset</button>
+            <span id="browseCount" style="font-size:0.85rem; color:var(--slate-500); margin-left:0.5rem;">Loading items...</span>
+        </div>
+        <div style="display:flex; gap:0.35rem;">
+            <button type="button" class="btn sm" id="gridViewBtn" onclick="setBrowseView('grid')">▦ Grid View</button>
+            <button type="button" class="btn ghost sm" id="listViewBtn" onclick="setBrowseView('list')">☰ List View</button>
+        </div>
+    </div>
+</div>
+
+<div id="browseLoading" style="text-align:center; padding:2rem; color:var(--slate-500);">Loading reports...</div>
+<div id="browseGrid" class="items-grid"></div>
+<div id="browseList" class="table-wrap" style="display:none;"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let browseView = 'grid';
+let browseItems = [];
+let debounceTimer = null;
+
+function debounceBrowse() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(loadBrowseItems, 280);
+}
+
+function setBrowseView(mode) {
+    browseView = mode;
+    document.getElementById('gridViewBtn').className = mode === 'grid' ? 'btn sm' : 'btn ghost sm';
+    document.getElementById('listViewBtn').className = mode === 'list' ? 'btn sm' : 'btn ghost sm';
+    renderBrowse();
+}
+
+function resetBrowseFilters() {
+    document.getElementById('searchQuery').value = '';
+    document.getElementById('categoryFilter').value = '';
+    document.getElementById('typeFilter').value = '';
+    document.getElementById('statusFilter').value = '';
+    document.getElementById('dateFrom').value = '';
+    document.getElementById('dateTo').value = '';
+    loadBrowseItems();
+}
+
+async function loadBrowseItems() {
+    const params = new URLSearchParams();
+    const q = document.getElementById('searchQuery').value.trim();
+    const category = document.getElementById('categoryFilter').value;
+    const reportType = document.getElementById('typeFilter').value;
+    const status = document.getElementById('statusFilter').value;
+    const dateFrom = document.getElementById('dateFrom').value;
+    const dateTo = document.getElementById('dateTo').value;
+
+    if (q) params.append('q', q);
+    if (category) params.append('category', category);
+    if (reportType) params.append('reportType', reportType);
+    if (status) params.append('status', status);
+    if (dateFrom) params.append('dateFrom', dateFrom);
+    if (dateTo) params.append('dateTo', dateTo);
+
+    document.getElementById('browseLoading').style.display = 'block';
+    try {
+        const resp = await fetch('/api/items?' + params.toString());
+        if (resp.ok) {
+            browseItems = await resp.json();
+            renderBrowse();
+        }
+    } catch (err) {
+        showToast('Error loading items', 'danger');
+    } finally {
+        document.getElementById('browseLoading').style.display = 'none';
+    }
+}
+
+function renderBrowse() {
+    const grid = document.getElementById('browseGrid');
+    const list = document.getElementById('browseList');
+    document.getElementById('browseCount').textContent = `Showing ${browseItems.length} item${browseItems.length === 1 ? '' : 's'}`;
+
+    if (!browseItems.length) {
+        grid.style.display = 'block';
+        list.style.display = 'none';
+        grid.innerHTML = `
+            <div class="card" style="text-align:center; padding:3rem 1rem;">
+                <div style="font-size:2.5rem; margin-bottom:0.5rem;">🔍</div>
+                <h3>No Matching Items</h3>
+                <p style="color:var(--slate-500); margin-top:0.25rem;">Try clearing your filters or reporting a new Lost/Found item.</p>
+            </div>`;
+        return;
+    }
+
+    if (browseView === 'grid') {
+        list.style.display = 'none';
+        grid.style.display = 'grid';
+        grid.innerHTML = browseItems.map((it) => `
+            <article class="item-card">
+                <div class="item-card-media">
+                    ${it.imageUrl ? `<img src="${escapeHtml(it.imageUrl)}" alt="${escapeHtml(it.title)}">` : `<div class="item-placeholder">${getCategoryIcon(it.category)}</div>`}
+                    <div class="item-badges">
+                        <span class="badge ${it.reportType.toLowerCase()}">${it.reportType}</span>
+                        <span class="badge ${it.status.toLowerCase()}">${formatStatus(it.status)}</span>
+                        ${it.isDuplicate ? `<span class="badge dup">⚠️ Duplicate</span>` : ''}
+                    </div>
+                </div>
+                <div class="item-card-body">
+                    <span class="chip" style="align-self:flex-start;">${escapeHtml(it.category)}</span>
+                    <h3 class="item-card-title">${escapeHtml(it.title)}</h3>
+                    <p class="item-card-desc">${escapeHtml(it.description || 'No public description provided.')}</p>
+                    <div style="display:flex; flex-wrap:wrap; gap:0.35rem;">
+                        ${it.brand ? `<span class="chip">🏷️ ${escapeHtml(it.brand)}</span>` : ''}
+                        ${it.color ? `<span class="chip">🎨 ${escapeHtml(it.color)}</span>` : ''}
+                        ${it.locationName ? `<span class="chip">📍 ${escapeHtml(it.locationName)}</span>` : ''}
+                    </div>
+                    <div class="item-card-footer">
+                        <small style="color:var(--slate-400);">${formatDate(it.dateReported)}</small>
+                        <a href="/items/${it.id}" class="btn sm">View Details</a>
+                    </div>
+                </div>
+            </article>
+        `).join('');
+    } else {
+        grid.style.display = 'none';
+        list.style.display = 'block';
+        list.innerHTML = `
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Type</th>
+                        <th>Title</th>
+                        <th>Category</th>
+                        <th>Brand / Colour</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                        <th>Date</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${browseItems.map((it) => `
+                        <tr>
+                            <td>#${it.id}</td>
+                            <td><span class="badge ${it.reportType.toLowerCase()}">${it.reportType}</span></td>
+                            <td><strong>${escapeHtml(it.title)}</strong></td>
+                            <td>${escapeHtml(it.category)}</td>
+                            <td>${escapeHtml(it.brand || '-')} / ${escapeHtml(it.color || '-')}</td>
+                            <td>${escapeHtml(it.locationName || '-')}</td>
+                            <td><span class="badge ${it.status.toLowerCase()}">${formatStatus(it.status)}</span></td>
+                            <td>${formatDate(it.dateReported)}</td>
+                            <td><a href="/items/${it.id}" class="btn ghost sm">Details</a></td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', loadBrowseItems);
+</script>
+{% endblock %}

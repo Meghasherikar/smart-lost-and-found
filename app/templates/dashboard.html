@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Dashboard | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}Recovery Dashboard{% endblock %}
+
+{% block content %}
+<!-- Action Banner -->
+<div class="card" style="background:linear-gradient(135deg, #1e1b4b, #312e81); color:white; margin-bottom:1.5rem; border:none;">
+    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem;">
+        <div>
+            <p style="font-size:0.78rem; text-transform:uppercase; letter-spacing:0.08em; color:#a5b4fc; font-weight:700;">Smart Lost &amp; Found Management System</p>
+            <h2 style="font-size:1.5rem; margin:0.25rem 0;">Recover Lost Belongings Fast &amp; Securely</h2>
+            <p style="color:#c7d2fe; font-size:0.9rem; max-width:650px;">Report lost or found items, run rule-based weighted matching, pinpoint sightings on the campus map, and verify ownership with QR tags and proof claims.</p>
+        </div>
+        <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
+            <a href="{{ url_for('pages.report_lost_page') }}" class="btn danger">🔍 Report Lost Item</a>
+            <a href="{{ url_for('pages.report_found_page') }}" class="btn success">🎁 Report Found Item</a>
+        </div>
+    </div>
+</div>
+
+<!-- KPI Summary Cards (Real Database Counts) -->
+<div class="kpi-grid">
+    <div class="kpi-card">
+        <span class="kpi-label">Total Reported Items</span>
+        <span class="kpi-value">{{ kpis.total }}</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Lost Items</span>
+        <span class="kpi-value" style="color:var(--danger);">{{ kpis.lost }}</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Found Items</span>
+        <span class="kpi-value" style="color:var(--success);">{{ kpis.found }}</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Potential Matches</span>
+        <span class="kpi-value" style="color:var(--primary);">{{ kpis.matches }}</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Returned / Claimed</span>
+        <span class="kpi-value" style="color:var(--secondary);">{{ kpis.returned }}</span>
+    </div>
+</div>
+
+<!-- Split Content: Recent Reports + Recent Notifications -->
+<div class="dashboard-split">
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h3 style="font-size:1.05rem;">Recent Reports</h3>
+                <small style="color:var(--slate-500);">Latest lost and found items registered in the system</small>
+            </div>
+            <a href="{{ url_for('pages.browse_page') }}" class="btn ghost sm">Browse All →</a>
+        </div>
+
+        {% if recent_reports %}
+        <div style="display:flex; flex-direction:column; gap:0.75rem;">
+            {% for item in recent_reports %}
+            <a href="{{ url_for('pages.item_detail_page', item_id=item.id) }}" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.75rem; border:1px solid var(--slate-200); border-radius:var(--radius-sm); background:var(--slate-50);">
+                <div style="min-width:0;">
+                    <div style="display:flex; gap:0.4rem; align-items:center; margin-bottom:0.2rem; flex-wrap:wrap;">
+                        <span class="badge {{ item.report_type.lower() }}">{{ item.report_type }}</span>
+                        <span class="badge {{ item.status.lower() }}">{{ item.status.replace('_', ' ') }}</span>
+                        <span class="chip">{{ item.category }}</span>
+                    </div>
+                    <strong style="display:block; color:var(--slate-900); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ item.title }}</strong>
+                    <small style="color:var(--slate-500);">📍 {{ item.location_name or 'Campus' }} &bull; {{ item.date_reported.strftime('%b %d, %Y') if item.date_reported else '' }}</small>
+                </div>
+                <span class="btn ghost sm">View</span>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div style="text-align:center; padding:2.5rem 1rem; color:var(--slate-500);">
+            No item reports yet. Submit a Lost or Found report to get started.
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h3 style="font-size:1.05rem;">Recent Notifications</h3>
+                <small style="color:var(--slate-500);">Match alerts &amp; claim updates</small>
+            </div>
+            <a href="{{ url_for('pages.notifications_page') }}" class="btn ghost sm">All Alerts →</a>
+        </div>
+
+        {% if not current_user.is_authenticated %}
+        <div style="text-align:center; padding:2rem 1rem;">
+            <p style="color:var(--slate-600); font-size:0.88rem; margin-bottom:0.85rem;">Sign in to receive real-time alerts when smart matches or ownership claims occur.</p>
+            <a href="{{ url_for('pages.login_page') }}" class="btn sm">Sign In</a>
+        </div>
+        {% elif recent_notifications %}
+        <div style="display:flex; flex-direction:column; gap:0.65rem;">
+            {% for n in recent_notifications %}
+            <div style="padding:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--slate-200); background:{{ 'var(--primary-soft)' if not n.read_at else 'var(--white)' }};">
+                <div style="font-weight:700; font-size:0.86rem; color:var(--slate-900);">{{ n.title }}</div>
+                <div style="font-size:0.82rem; color:var(--slate-600); margin-top:0.2rem;">{{ n.message }}</div>
+                <small style="color:var(--slate-400);">{{ n.created_at.strftime('%b %d, %H:%M') if n.created_at else '' }}</small>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div style="text-align:center; padding:2.5rem 1rem; color:var(--slate-500);">
+            You are all caught up — no notifications yet.
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

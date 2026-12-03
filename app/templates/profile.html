@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Profile | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}My Profile{% endblock %}
+
+{% block content %}
+<div class="dashboard-split" style="max-width:960px; margin:0 auto;">
+    <section class="card">
+        <div class="card-header">
+            <h2 style="font-size:1.15rem;">Account Settings</h2>
+            <span class="badge {{ 'matched' if current_user.is_admin else 'open' }}">{{ current_user.role }}</span>
+        </div>
+
+        <div id="profileMsg" class="alert" style="display:none;"></div>
+
+        <form onsubmit="saveProfile(event)">
+            <div class="form-group">
+                <label class="form-label" for="profName">Full Name *</label>
+                <input type="text" id="profName" class="form-input" required minlength="2" value="{{ current_user.name }}">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="profEmail">Email Address</label>
+                <input type="email" id="profEmail" class="form-input" value="{{ current_user.email }}" disabled>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="profPhone">Phone Number</label>
+                <input type="text" id="profPhone" class="form-input" value="{{ current_user.phone or '' }}">
+            </div>
+
+            <hr style="border:none; border-top:1px solid var(--slate-200); margin:1.25rem 0;">
+            <h3 style="font-size:0.95rem; margin-bottom:0.75rem;">Change Password (Optional)</h3>
+
+            <div class="form-group">
+                <label class="form-label" for="currPass">Current Password</label>
+                <input type="password" id="currPass" class="form-input" placeholder="Required only if changing password">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="newPass">New Password (min 6 chars)</label>
+                <input type="password" id="newPass" class="form-input" minlength="6" placeholder="Leave blank to keep existing password">
+            </div>
+
+            <button type="submit" class="btn" id="saveProfBtn">Save Profile Changes</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h3 style="font-size:1.05rem; margin-bottom:1rem;">Activity Summary</h3>
+        <div class="kpi-grid" style="grid-template-columns:1fr 1fr;">
+            <div class="kpi-card">
+                <span class="kpi-label">Reports Filed</span>
+                <span class="kpi-value">{{ items_count }}</span>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Claims Filed</span>
+                <span class="kpi-value">{{ claims_count }}</span>
+            </div>
+        </div>
+        <p style="font-size:0.85rem; color:var(--slate-600);">
+            Member since: <strong>{{ current_user.created_at.strftime('%B %d, %Y') if current_user.created_at else '-' }}</strong>
+        </p>
+        <div style="margin-top:1rem;">
+            <a href="{{ url_for('pages.my_reports_page') }}" class="btn ghost sm">View My Reports &amp; Claims →</a>
+        </div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function saveProfile(e) {
+    e.preventDefault();
+    const box = document.getElementById('profileMsg');
+    const btn = document.getElementById('saveProfBtn');
+    box.style.display = 'none';
+    btn.disabled = true;
+
+    const resp = await fetch('/api/auth/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            name: document.getElementById('profName').value.trim(),
+            phone: document.getElementById('profPhone').value.trim(),
+            currentPassword: document.getElementById('currPass').value,
+            newPassword: document.getElementById('newPass').value,
+        }),
+    });
+    const data = await resp.json();
+    btn.disabled = false;
+
+    if (resp.ok) {
+        box.className = 'alert success';
+        box.textContent = data.message;
+        box.style.display = 'block';
+        document.getElementById('currPass').value = '';
+        document.getElementById('newPass').value = '';
+        showToast('Profile saved', 'success');
+    } else {
+        box.className = 'alert danger';
+        box.textContent = data.error || 'Could not update profile.';
+        box.style.display = 'block';
+    }
+}
+</script>
+{% endblock %}

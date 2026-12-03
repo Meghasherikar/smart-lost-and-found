@@ -1,0 +1,515 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}Administrator Control Center{% endblock %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; flex-wrap:wrap; gap:0.75rem;">
+    <div>
+        <h2 style="font-size:1.3rem; color:var(--slate-900);">System Analytics &amp; Operations</h2>
+        <small style="color:var(--slate-500);">Live metrics, claims verification, duplicate flags, item management, user access &amp; audit logs</small>
+    </div>
+    <button type="button" class="btn sm" onclick="loadAdminAll()">🔄 Refresh Dashboard</button>
+</div>
+
+<!-- 8 KPI Cards -->
+<div class="kpi-grid">
+    <div class="kpi-card"><span class="kpi-label">Total Users</span><span class="kpi-value" id="admUsers">0</span></div>
+    <div class="kpi-card"><span class="kpi-label">Total Items</span><span class="kpi-value" id="admItems">0</span></div>
+    <div class="kpi-card"><span class="kpi-label">Open Lost Reports</span><span class="kpi-value" id="admOpenLost" style="color:var(--danger);">0</span></div>
+    <div class="kpi-card"><span class="kpi-label">Open Found Reports</span><span class="kpi-value" id="admOpenFound" style="color:var(--success);">0</span></div>
+    <div class="kpi-card"><span class="kpi-label">Resolved Items</span><span class="kpi-value" id="admResolved" style="color:var(--secondary);">0</span></div>
+    <div class="kpi-card"><span class="kpi-label">Recovery Rate</span><span class="kpi-value" id="admRate" style="color:var(--primary);">0%</span></div>
+    <div class="kpi-card"><span class="kpi-label">Pending Claims</span><span class="kpi-value" id="admClaims" style="color:var(--warning);">0</span></div>
+    <div class="kpi-card"><span class="kpi-label">Flagged Duplicates</span><span class="kpi-value" id="admDuplicates" style="color:#c2410c;">0</span></div>
+</div>
+
+<!-- 4 Charts (Category, Status, Lost vs Found, Monthly Reports) -->
+<div class="charts-grid">
+    <div class="card">
+        <h3 style="font-size:1rem; margin-bottom:0.75rem;">Items by Category</h3>
+        <div style="height:250px;"><canvas id="chartCategory"></canvas></div>
+    </div>
+    <div class="card">
+        <h3 style="font-size:1rem; margin-bottom:0.75rem;">Items by Status</h3>
+        <div style="height:250px;"><canvas id="chartStatus"></canvas></div>
+    </div>
+    <div class="card">
+        <h3 style="font-size:1rem; margin-bottom:0.75rem;">Lost vs Found Reports</h3>
+        <div style="height:250px;"><canvas id="chartLostFound"></canvas></div>
+    </div>
+    <div class="card">
+        <h3 style="font-size:1rem; margin-bottom:0.75rem;">Monthly Reports Trend</h3>
+        <div style="height:250px;"><canvas id="chartMonthly"></canvas></div>
+    </div>
+</div>
+
+<!-- Admin Management Tabs -->
+<div class="tabs-bar">
+    <button type="button" class="tab-btn active" onclick="switchAdminTab('admClaimsPane', this)">Pending Claims (<span id="badgeClaims">0</span>)</button>
+    <button type="button" class="tab-btn" onclick="switchAdminTab('admDupPane', this)">Flagged Duplicates (<span id="badgeDups">0</span>)</button>
+    <button type="button" class="tab-btn" onclick="switchAdminTab('admItemsPane', this)">Manage Items</button>
+    <button type="button" class="tab-btn" onclick="switchAdminTab('admUsersPane', this)">Manage Users</button>
+    <button type="button" class="tab-btn" onclick="switchAdminTab('admLogsPane', this)">Activity Logs</button>
+    <button type="button" class="tab-btn" onclick="switchAdminTab('admNotifsPane', this)">Notifications</button>
+</div>
+
+<!-- Claims Pane -->
+<div id="admClaimsPane" class="adm-pane table-wrap">
+    <table class="data-table">
+        <thead><tr><th>ID</th><th>Item</th><th>Claimant</th><th>Verification / Proof</th><th>Submitted</th><th>Actions</th></tr></thead>
+        <tbody id="admClaimsBody"></tbody>
+    </table>
+</div>
+
+<!-- Duplicates Pane -->
+<div id="admDupPane" class="adm-pane table-wrap" style="display:none;">
+    <table class="data-table">
+        <thead><tr><th>Flag ID</th><th>Flagged Item</th><th>Original Item</th><th>Score</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="admDupsBody"></tbody>
+    </table>
+</div>
+
+<!-- Items Pane -->
+<div id="admItemsPane" class="adm-pane table-wrap" style="display:none;">
+    <table class="data-table">
+        <thead><tr><th>ID</th><th>Title</th><th>Type</th><th>Category</th><th>Status</th><th>Duplicate</th><th>Reporter</th><th>Actions</th></tr></thead>
+        <tbody id="admItemsBody"></tbody>
+    </table>
+</div>
+
+<!-- Users Pane -->
+<div id="admUsersPane" class="adm-pane table-wrap" style="display:none;">
+    <table class="data-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th>Phone</th><th>Reports</th><th>Access</th><th>Action</th></tr></thead>
+        <tbody id="admUsersBody"></tbody>
+    </table>
+</div>
+
+<!-- Activity Logs Pane -->
+<div id="admLogsPane" class="adm-pane table-wrap" style="display:none;">
+    <table class="data-table">
+        <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Item</th><th>Details</th></tr></thead>
+        <tbody id="admLogsBody"></tbody>
+    </table>
+</div>
+
+<!-- Notifications Pane -->
+<div id="admNotifsPane" class="adm-pane" style="display:none;">
+    <div class="card" style="margin-bottom:1rem;">
+        <h3 style="font-size:1rem; margin-bottom:0.75rem;">Send Notification</h3>
+        <form onsubmit="sendAdminNotif(event)" class="form-grid" style="grid-template-columns:1fr 1fr 2fr auto; align-items:end; gap:0.75rem;">
+            <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="notifTargetUser">Recipient</label>
+                <select id="notifTargetUser" class="form-select"><option value="">All Active Users</option></select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="notifTitle">Title *</label>
+                <input type="text" id="notifTitle" class="form-input" required placeholder="Announcement title">
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="notifMessage">Message *</label>
+                <input type="text" id="notifMessage" class="form-input" required placeholder="Notification message...">
+            </div>
+            <button type="submit" class="btn">Send</button>
+        </form>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>ID</th><th>Recipient</th><th>Event</th><th>Title &amp; Message</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="admNotifsBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Claim Review Modal -->
+<div class="modal" id="admReviewModal">
+    <div class="modal-dialog" style="max-width:460px;">
+        <div class="modal-header">
+            <h3 id="admReviewHeading">Review Claim</h3>
+            <button type="button" class="modal-close" onclick="closeModal('admReviewModal')">&times;</button>
+        </div>
+        <form onsubmit="submitAdminClaimReview(event)">
+            <input type="hidden" id="admReviewClaimId">
+            <input type="hidden" id="admReviewDecision">
+            <div class="modal-body">
+                <p id="admReviewSummary" style="margin-bottom:0.9rem; font-size:0.9rem;"></p>
+                <div class="form-group">
+                    <label class="form-label" for="admReviewNotes">Review Notes</label>
+                    <textarea id="admReviewNotes" class="form-textarea" placeholder="Document verification outcome..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn ghost" onclick="closeModal('admReviewModal')">Cancel</button>
+                <button type="submit" class="btn" id="admReviewSubmitBtn">Confirm</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ALLOWED_NEXT = {
+    OPEN: ['MATCHED', 'CLAIM_PENDING', 'CLOSED'],
+    MATCHED: ['OPEN', 'CLAIM_PENDING', 'CLOSED'],
+    CLAIM_PENDING: ['OPEN', 'MATCHED', 'CLAIMED', 'CLOSED'],
+    CLAIMED: ['RETURNED', 'CLOSED'],
+    RETURNED: ['CLOSED'],
+    CLOSED: [],
+};
+
+let charts = {};
+
+function switchAdminTab(paneId, btn) {
+    document.querySelectorAll('.adm-pane').forEach((p) => p.style.display = 'none');
+    document.querySelectorAll('.tabs-bar .tab-btn').forEach((b) => b.classList.remove('active'));
+    document.getElementById(paneId).style.display = 'block';
+    btn.classList.add('active');
+}
+
+async function loadAdminAll() {
+    try {
+        const [anaR, clmR, dupR, itmR, usrR, logR, ntfR] = await Promise.all([
+            fetch('/api/admin/analytics'),
+            fetch('/api/admin/claims/pending'),
+            fetch('/api/admin/duplicates'),
+            fetch('/api/admin/items'),
+            fetch('/api/admin/users'),
+            fetch('/api/admin/activity'),
+            fetch('/api/admin/notifications'),
+        ]);
+
+        if (anaR.status === 401 || anaR.status === 403) {
+            window.location.href = '/login';
+            return;
+        }
+
+        if (anaR.ok) {
+            const data = await anaR.json();
+            document.getElementById('admUsers').textContent = data.totalUsers;
+            document.getElementById('admItems').textContent = data.totalItems;
+            document.getElementById('admOpenLost').textContent = data.openLost;
+            document.getElementById('admOpenFound').textContent = data.openFound;
+            document.getElementById('admResolved').textContent = data.resolvedItems;
+            document.getElementById('admRate').textContent = `${data.recoveryRate}%`;
+            document.getElementById('admClaims').textContent = data.pendingClaims;
+            document.getElementById('admDuplicates').textContent = data.flaggedDuplicates;
+            renderAdminCharts(data);
+        }
+
+        if (clmR.ok) renderAdmClaims(await clmR.json());
+        if (dupR.ok) renderAdmDups(await dupR.json());
+        if (itmR.ok) renderAdmItems(await itmR.json());
+        if (usrR.ok) renderAdmUsers(await usrR.json());
+        if (logR.ok) renderAdmLogs(await logR.json());
+        if (ntfR.ok) renderAdmNotifs(await ntfR.json());
+    } catch (err) {
+        showToast('Error loading admin dashboard', 'danger');
+    }
+}
+
+function makeChart(id, cfg) {
+    if (charts[id]) charts[id].destroy();
+    const ctx = document.getElementById(id).getContext('2d');
+    charts[id] = new Chart(ctx, cfg);
+}
+
+function renderAdminCharts(data) {
+    const catKeys = Object.keys(data.categoryDistribution || {});
+    const catVals = Object.values(data.categoryDistribution || {});
+    makeChart('chartCategory', {
+        type: 'doughnut',
+        data: {
+            labels: catKeys.length ? catKeys : ['No Data'],
+            datasets: [{ data: catVals.length ? catVals : [1], backgroundColor: ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#64748b'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
+    });
+
+    const stKeys = Object.keys(data.statusDistribution || {});
+    const stVals = Object.values(data.statusDistribution || {});
+    makeChart('chartStatus', {
+        type: 'bar',
+        data: {
+            labels: stKeys.length ? stKeys : ['None'],
+            datasets: [{ label: 'Items', data: stVals.length ? stVals : [0], backgroundColor: '#4f46e5', borderRadius: 6 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }, plugins: { legend: { display: false } } }
+    });
+
+    const td = data.typeDistribution || { LOST: 0, FOUND: 0 };
+    makeChart('chartLostFound', {
+        type: 'pie',
+        data: {
+            labels: ['LOST', 'FOUND'],
+            datasets: [{ data: [td.LOST || 0, td.FOUND || 0], backgroundColor: ['#ef4444', '#10b981'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    const monthly = data.monthlyReports || [];
+    makeChart('chartMonthly', {
+        type: 'line',
+        data: {
+            labels: monthly.map((m) => m.month),
+            datasets: [
+                { label: 'Lost', data: monthly.map((m) => m.lost), borderColor: '#ef4444', tension: 0.3 },
+                { label: 'Found', data: monthly.map((m) => m.found), borderColor: '#10b981', tension: 0.3 },
+                { label: 'Resolved', data: monthly.map((m) => m.resolved), borderColor: '#4f46e5', tension: 0.3 },
+            ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+    });
+}
+
+function renderAdmClaims(claims) {
+    document.getElementById('badgeClaims').textContent = claims.length;
+    const tb = document.getElementById('admClaimsBody');
+    if (!claims.length) {
+        tb.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:1.5rem; color:var(--slate-500);">No pending claims.</td></tr>`;
+        return;
+    }
+    tb.innerHTML = claims.map((c) => `
+        <tr>
+            <td>#${c.id}</td>
+            <td><a href="/items/${c.itemId}" style="color:var(--primary); font-weight:600;">${escapeHtml(c.itemTitle)}</a></td>
+            <td><strong>${escapeHtml(c.claimantName)}</strong><br><small>${escapeHtml(c.claimantEmail || '')}</small></td>
+            <td>
+                <div>${escapeHtml(c.verificationAnswer)}</div>
+                ${c.proofImageUrl ? `<a href="${escapeHtml(c.proofImageUrl)}" target="_blank" style="color:var(--primary); font-size:0.8rem; font-weight:600;">🖼️ Proof Photo</a>` : ''}
+            </td>
+            <td>${formatDate(c.createdAt)}</td>
+            <td>
+                <div style="display:flex; gap:0.4rem;">
+                    <button type="button" class="btn success sm" onclick="openAdmReview(${c.id}, 'APPROVED', '${escapeHtml(c.itemTitle)}')">Approve</button>
+                    <button type="button" class="btn danger sm" onclick="openAdmReview(${c.id}, 'REJECTED', '${escapeHtml(c.itemTitle)}')">Reject</button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function openAdmReview(id, decision, title) {
+    document.getElementById('admReviewClaimId').value = id;
+    document.getElementById('admReviewDecision').value = decision;
+    document.getElementById('admReviewHeading').textContent = `${decision === 'APPROVED' ? 'Approve' : 'Reject'} Claim #${id}`;
+    document.getElementById('admReviewSummary').textContent = `Decision for "${title}": ${decision}`;
+    document.getElementById('admReviewNotes').value = '';
+    const btn = document.getElementById('admReviewSubmitBtn');
+    btn.className = decision === 'APPROVED' ? 'btn success' : 'btn danger';
+    btn.textContent = decision === 'APPROVED' ? 'Confirm Approval' : 'Confirm Rejection';
+    openModal('admReviewModal');
+}
+
+async function submitAdminClaimReview(e) {
+    e.preventDefault();
+    const id = document.getElementById('admReviewClaimId').value;
+    const status = document.getElementById('admReviewDecision').value;
+    const reviewNotes = document.getElementById('admReviewNotes').value.trim();
+    const resp = await fetch(`/api/claims/${id}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, reviewNotes }),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+        closeModal('admReviewModal');
+        showToast(`Claim #${id} ${status.toLowerCase()}`, 'success');
+        loadAdminAll();
+    } else {
+        showToast(data.error || 'Error reviewing claim', 'danger');
+    }
+}
+
+function renderAdmDups(flags) {
+    document.getElementById('badgeDups').textContent = flags.filter((f) => f.status === 'PENDING_REVIEW').length;
+    const tb = document.getElementById('admDupsBody');
+    if (!flags.length) {
+        tb.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:1.5rem; color:var(--slate-500);">No flagged duplicates recorded.</td></tr>`;
+        return;
+    }
+    tb.innerHTML = flags.map((f) => `
+        <tr>
+            <td>#${f.id}</td>
+            <td><a href="/items/${f.itemId}" style="color:var(--primary); font-weight:600;">#${f.itemId} ${escapeHtml(f.itemTitle)}</a></td>
+            <td>${f.suspectedDuplicateOfId ? `<a href="/items/${f.suspectedDuplicateOfId}" style="color:var(--primary);">#${f.suspectedDuplicateOfId} ${escapeHtml(f.originalTitle || '')}</a>` : '-'}</td>
+            <td><strong>${f.similarityScore}%</strong></td>
+            <td><small>${escapeHtml(f.reason)}</small></td>
+            <td><span class="badge ${f.status === 'PENDING_REVIEW' ? 'pending' : f.status === 'DISMISSED' ? 'approved' : 'rejected'}">${f.status}</span></td>
+            <td>
+                ${f.status === 'PENDING_REVIEW' ? `
+                    <div style="display:flex; gap:0.35rem;">
+                        <button type="button" class="btn danger sm" onclick="resolveDup(${f.id}, 'CONFIRMED_DUPLICATE')">Confirm</button>
+                        <button type="button" class="btn ghost sm" onclick="resolveDup(${f.id}, 'DISMISSED')">Dismiss</button>
+                    </div>
+                ` : `<small>${escapeHtml(f.reviewedByName || 'Admin')}</small>`}
+            </td>
+        </tr>
+    `).join('');
+}
+
+async function resolveDup(id, status) {
+    const resp = await fetch(`/api/admin/duplicates/${id}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+    });
+    if (resp.ok) {
+        showToast(`Duplicate flag updated (${status})`, 'success');
+        loadAdminAll();
+    } else {
+        showToast('Failed to update duplicate flag', 'danger');
+    }
+}
+
+function renderAdmItems(items) {
+    const tb = document.getElementById('admItemsBody');
+    tb.innerHTML = items.map((it) => {
+        const nexts = ALLOWED_NEXT[it.status] || [];
+        return `
+        <tr>
+            <td>#${it.id}</td>
+            <td><a href="/items/${it.id}" style="color:var(--primary); font-weight:600;">${escapeHtml(it.title)}</a></td>
+            <td><span class="badge ${it.reportType.toLowerCase()}">${it.reportType}</span></td>
+            <td>${escapeHtml(it.category)}</td>
+            <td>
+                <select class="form-select" style="padding:0.25rem 0.45rem; font-size:0.8rem;" onchange="admChangeItemStatus(${it.id}, this.value)">
+                    <option value="${it.status}" selected>${it.status}</option>
+                    ${nexts.map((s) => `<option value="${s}">→ ${s}</option>`).join('')}
+                </select>
+            </td>
+            <td>${it.isDuplicate ? '<span class="badge dup">Yes</span>' : 'No'}</td>
+            <td>${escapeHtml(it.reporterName)}</td>
+            <td><button type="button" class="btn danger ghost sm" onclick="admDeleteItem(${it.id})">Delete</button></td>
+        </tr>`;
+    }).join('') || `<tr><td colspan="8" style="text-align:center; padding:1.5rem;">No items found.</td></tr>`;
+}
+
+async function admChangeItemStatus(itemId, newStatus) {
+    const resp = await fetch(`/api/items/${itemId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus, remarks: 'Updated via Admin Dashboard' }),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+        showToast(`Item #${itemId} moved to ${newStatus}`, 'success');
+        loadAdminAll();
+    } else {
+        showToast(data.error || 'Transition not permitted', 'danger');
+        loadAdminAll();
+    }
+}
+
+async function admDeleteItem(itemId) {
+    const ok = await showConfirmDialog('Delete Report', `Permanently delete Item #${itemId}? This cannot be undone.`, 'Delete', true);
+    if (!ok) return;
+    const resp = await fetch(`/api/items/${itemId}`, { method: 'DELETE' });
+    if (resp.ok) {
+        showToast(`Item #${itemId} deleted`, 'success');
+        loadAdminAll();
+    } else {
+        showToast('Failed to delete item', 'danger');
+    }
+}
+
+function renderAdmUsers(users) {
+    const sel = document.getElementById('notifTargetUser');
+    sel.innerHTML = `<option value="">All Active Users</option>` + users.map((u) => `<option value="${u.id}">${escapeHtml(u.name)} (${escapeHtml(u.email)})</option>`).join('');
+
+    const tb = document.getElementById('admUsersBody');
+    tb.innerHTML = users.map((u) => `
+        <tr>
+            <td>#${u.id}</td>
+            <td><strong>${escapeHtml(u.name)}</strong></td>
+            <td>${escapeHtml(u.email)}</td>
+            <td><span class="chip">${u.role}</span></td>
+            <td>${escapeHtml(u.phone || '-')}</td>
+            <td>${u.itemCount} items / ${u.claimCount} claims</td>
+            <td><span class="badge ${u.enabled ? 'approved' : 'rejected'}">${u.enabled ? 'Active' : 'Disabled'}</span></td>
+            <td><button type="button" class="btn ghost sm" onclick="admToggleUser(${u.id}, ${u.enabled})">${u.enabled ? 'Disable' : 'Enable'}</button></td>
+        </tr>
+    `).join('');
+}
+
+async function admToggleUser(userId, currentlyEnabled) {
+    const ok = await showConfirmDialog(
+        `${currentlyEnabled ? 'Disable' : 'Enable'} User`,
+        `Are you sure you want to ${currentlyEnabled ? 'disable' : 'enable'} user #${userId}?`,
+        currentlyEnabled ? 'Disable' : 'Enable',
+        currentlyEnabled
+    );
+    if (!ok) return;
+    const resp = await fetch(`/api/admin/users/${userId}/toggle-status`, { method: 'POST' });
+    const data = await resp.json();
+    if (resp.ok) {
+        showToast(data.message, 'success');
+        loadAdminAll();
+    } else {
+        showToast(data.error || 'Could not update user access', 'danger');
+    }
+}
+
+function renderAdmLogs(logs) {
+    const tb = document.getElementById('admLogsBody');
+    tb.innerHTML = logs.map((l) => `
+        <tr>
+            <td><small>${formatDate(l.createdAt)}</small></td>
+            <td>${escapeHtml(l.actorName)}</td>
+            <td><span class="chip">${escapeHtml(l.action)}</span></td>
+            <td>${l.itemId ? `<a href="/items/${l.itemId}" style="color:var(--primary);">#${l.itemId}</a>` : '-'}</td>
+            <td><small>${escapeHtml(l.details)}</small></td>
+        </tr>
+    `).join('') || `<tr><td colspan="5" style="text-align:center; padding:1.5rem;">No logs yet.</td></tr>`;
+}
+
+function renderAdmNotifs(notifs) {
+    const tb = document.getElementById('admNotifsBody');
+    tb.innerHTML = notifs.map((n) => `
+        <tr>
+            <td>#${n.id}</td>
+            <td>${escapeHtml(n.recipientName)}<br><small style="color:var(--slate-500);">${escapeHtml(n.recipientEmail)}</small></td>
+            <td><span class="chip">${escapeHtml(n.eventType)}</span></td>
+            <td><strong>${escapeHtml(n.title)}</strong><br><small>${escapeHtml(n.message)}</small></td>
+            <td><span class="badge ${n.isRead ? 'closed' : 'open'}">${n.isRead ? 'Read' : 'Unread'}</span></td>
+            <td><button type="button" class="btn danger ghost sm" onclick="admDeleteNotif(${n.id})">Delete</button></td>
+        </tr>
+    `).join('') || `<tr><td colspan="6" style="text-align:center; padding:1.5rem;">No notifications.</td></tr>`;
+}
+
+async function sendAdminNotif(e) {
+    e.preventDefault();
+    const userId = document.getElementById('notifTargetUser').value;
+    const title = document.getElementById('notifTitle').value.trim();
+    const message = document.getElementById('notifMessage').value.trim();
+    const resp = await fetch('/api/admin/notifications/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: userId || null, title, message }),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+        showToast(data.message, 'success');
+        document.getElementById('notifTitle').value = '';
+        document.getElementById('notifMessage').value = '';
+        loadAdminAll();
+    } else {
+        showToast(data.error || 'Failed to send notification', 'danger');
+    }
+}
+
+async function admDeleteNotif(id) {
+    const resp = await fetch(`/api/admin/notifications/${id}`, { method: 'DELETE' });
+    if (resp.ok) {
+        showToast('Notification deleted', 'success');
+        loadAdminAll();
+    }
+}
+
+document.addEventListener('DOMContentLoaded', loadAdminAll);
+</script>
+{% endblock %}

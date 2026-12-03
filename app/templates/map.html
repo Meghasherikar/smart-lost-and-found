@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}Live Map | Smart Lost &amp; Found{% endblock %}
+{% block page_heading %}Live Geospatial Map{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom:1rem;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+        <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+            <span class="badge lost">🔴 Red = LOST Item</span>
+            <span class="badge found">🟢 Green = FOUND Item</span>
+            <select id="mapTypeFilter" class="form-select" style="width:auto;" onchange="loadMapMarkers()">
+                <option value="">All Items</option>
+                <option value="LOST">Lost Items Only</option>
+                <option value="FOUND">Found Items Only</option>
+            </select>
+        </div>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button type="button" class="btn secondary sm" onclick="centerOnBrowserGps()">📍 Center on My GPS</button>
+            <button type="button" class="btn ghost sm" onclick="fitAllMarkers()">🗺️ Fit All Markers</button>
+            <button type="button" class="btn ghost sm" id="manualPinBtn" onclick="toggleManualPinMode()">📌 Select Manual Location</button>
+        </div>
+    </div>
+    <div id="gpsStatusMsg" class="alert info" style="display:none; margin-top:0.75rem; margin-bottom:0;"></div>
+</div>
+
+<div class="card" style="padding:0.75rem;">
+    <div id="liveMap" style="height:560px; width:100%; border-radius:var(--radius-sm);"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+let liveMap = null;
+let markerLayer = null;
+let userLocationMarker = null;
+let manualMarker = null;
+let manualSelectMode = false;
+let allBounds = [];
+
+document.addEventListener('DOMContentLoaded', () => {
+    liveMap = L.map('liveMap').setView([28.6139, 77.2090], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors'
+    }).addTo(liveMap);
+
+    markerLayer = L.layerGroup().addTo(liveMap);
+
+    liveMap.on('click', (e) => {
+        if (!manualSelectMode) return;
+        const { lat, lng } = e.latlng;
+        if (manualMarker) {
+            manualMarker.setLatLng([lat, lng]);
+        } else {
+            manualMarker = L.marker([lat, lng]).addTo(liveMap);
+        }
+        manualMarker.bindPopup(`
+            <div>
+                <strong>Selected Location</strong><br>
+                <small>${lat.toFixed(6)}, ${lng.toFixed(6)}</small><br>
+                <div style="display:flex; gap:0.35rem; margin-top:0.4rem;">
+                    <a href="/report/lost" class="btn danger sm" style="font-size:0.72rem;">Report Lost</a>
+                    <a href="/report/found" class="btn success sm" style="font-size:0.72rem;">Report Found</a>
+                </div>
+            </div>
+        `).openPopup();
+        showStatus(`Manual location selected: ${lat.toFixed(5)}, ${lng.toFixed(5)}. Click a report button or use Fit All Markers.`, 'info');
+    });
+
+    loadMapMarkers();
+});
+
+function showStatus(msg, kind = 'info') {
+    const box = document.getElementById('gpsStatusMsg');
+    box.className = `alert ${kind}`;
+    box.textContent = msg;
+    box.style.display = 'block';
+}
+
+function toggleManualPinMode() {
+    manualSelectMode = !manualSelectMode;
+    const btn = document.getElementById('manualPinBtn');
+    if (manualSelectMode) {
+        btn.className = 'btn warning sm';
+        btn.textContent = '📌 Click Map to Place Pin (Active)';
+        showStatus('Click anywhere on the map to manually select a location.', 'info');
+    } else {
+        btn.className = 'btn ghost sm';
+        btn.textContent = '📌 Select Manual Location';
+        document.getElementById('gpsStatusMsg').style.display = 'none';
+    }
+}
+
+async function loadMapMarkers() {
+    const type = document.getElementById('mapTypeFilter').value;
+    const url = type ? `/api/items/map?reportType=${encodeURIComponent(type)}` : '/api/items/map';
+    try {
+        const resp = await fetch(url);
+        if (!resp.ok) return;
+        const items = await resp.json();
+
+        markerLayer.clearLayers();
+        allBounds = [];
+
+        items.forEach((it) => {
+            const lat = parseFloat(it.latitude);
+            const lng = parseFloat(it.longitude);
+            if (isNaN(lat) || isNaN(lng)) return;
+            allBounds.push([lat, lng]);
+
+            const isLost = it.reportType === 'LOST';
+            const pinColor = isLost ? '#ef4444' : '#10b981';
+
+            const icon = L.divIcon({
+                className: 'custom-pin',
+                html: `<div style="width:18px;height:18px;border-radius:50%;background:${pinColor};border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>`,
+                iconSize: [18, 18],
+                iconAnchor: [9, 9],
+            });
+
+            const marker = L.marker([lat, lng], { icon }).addTo(markerLayer);
+            marker.bindPopup(`
+                <div style="min-width:190px; font-family:inherit;">
+                    <span class="badge ${isLost ? 'lost' : 'found'}">${it.reportType}</span>
+                    <span class="badge ${it.status.toLowerCase()}">${formatStatus(it.status)}</span>
+                    <div style="font-weight:700; margin:0.35rem 0 0.15rem; color:#0f172a;">${escapeHtml(it.title)}</div>
+                    <div style="font-size:0.78rem; color:#475569;">📍 ${escapeHtml(it.locationName)}</div>
+                    <div style="font-size:0.75rem; color:#64748b; margin-bottom:0.45rem;">${escapeHtml(it.category)}</div>
+                    <a href="/items/${it.id}" class="btn sm" style="width:100%; font-size:0.75rem;">Open Item Details</a>
+                </div>
+            `);
+        });
+
+        fitAllMarkers();
+    } catch (err) {
+        showToast('Error loading map markers', 'danger');
+    }
+}
+
+function fitAllMarkers() {
+    if (allBounds.length > 0) {
+        liveMap.fitBounds(allBounds, { padding: [45, 45], maxZoom: 16 });
+    }
+}
+
+function centerOnBrowserGps() {
+    if (!navigator.geolocation) {
+        showStatus('Geolocation is not supported by your browser. You can still zoom or select a manual location.', 'warning');
+        return;
+    }
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            const { latitude, longitude } = pos.coords;
+            liveMap.setView([latitude, longitude], 16);
+            if (userLocationMarker) liveMap.removeLayer(userLocationMarker);
+            userLocationMarker = L.circleMarker([latitude, longitude], {
+                color: '#4f46e5',
+                fillColor: '#4f46e5',
+                fillOpacity: 0.4,
+                radius: 9,
+            }).addTo(liveMap).bindPopup('You are here').openPopup();
+            showStatus('Centered map on your current GPS location.', 'success');
+        },
+        () => {
+            showStatus('Location permission denied or unavailable. Showing campus map — use "Select Manual Location" or zoom controls instead.', 'warning');
+        },
+        { timeout: 8000 }
+    );
+}
+</script>
+{% endblock %}
